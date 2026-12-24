@@ -175,9 +175,16 @@ internal fun GlasmioSheetSurface(
     // lives in the app window, so sample it with window-space coordinates. The library's
     // localPositionOf mapping cannot cross compose owners and silently sampled nothing.
     val sheetRaster = if (appearance.usesBackdrop && backdrop is LayerBackdrop) rememberGraphicsLayer() else null
+    val performance = io.github.neoruaa.glasmio.core.LocalGlassPerformance.current
+    val sheetRenderScale = io.github.neoruaa.glasmio.glass.render.resolveEffectiveBackdropSamplingScale(
+        0.5f,
+        performance.resolvedRenderScale,
+    )
     val backdropRenderer = if (appearance.usesBackdrop) {
         if (backdrop is LayerBackdrop && sheetRaster != null) {
-            remember(backdrop, sheetRaster) { CrossWindowBackdrop(backdrop, sheetRaster, renderScale = 0.5f) }
+            remember(backdrop, sheetRaster, sheetRenderScale) {
+                CrossWindowBackdrop(backdrop, sheetRaster, renderScale = sheetRenderScale)
+            }
         } else {
             rememberCrossWindowBackdrop(backdrop)
         }

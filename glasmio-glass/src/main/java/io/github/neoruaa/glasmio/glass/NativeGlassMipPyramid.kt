@@ -1738,7 +1738,7 @@ float4 nativeMipBilinear(float2 coordinate) {
  * at (±0.6309772, ±0.6309772) with weight 0.19366455 (max tap delta <= 0.00002, < 0.005/255).
  * In color-managed (HDR/WCG) mode, a compact loop keeps a single decode site for fast cold compiles.
  */
-private fun nativeMipQuarter8TapShader(colorManaged: Boolean, flushSmallRgb: Boolean): String =
+internal fun nativeMipQuarter8TapShader(colorManaged: Boolean, flushSmallRgb: Boolean): String =
     if (colorManaged) {
         nativeGlassAtlasColorFunctions(managed = true) + """
 uniform shader content;

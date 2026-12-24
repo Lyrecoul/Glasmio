@@ -23,6 +23,7 @@ import io.github.neoruaa.glasmio.glass.render.nativeGlassDisplayHeadroom
 import io.github.neoruaa.glasmio.glass.render.nativeGlassOpticalHeadroom
 import io.github.neoruaa.glasmio.glass.render.nativeGlassRawDisplayHeadroom
 import io.github.neoruaa.glasmio.glass.render.observeGlassDynamicRangeChanges
+import io.github.neoruaa.glasmio.glass.render.resolveEffectiveBackdropSamplingScale
 import io.github.neoruaa.glasmio.glass.render.highlight.NativeCasdfHighlightMaskFunctions
 import io.github.neoruaa.glasmio.glass.render.highlight.NativeGlassEdgeFunctions
 import io.github.neoruaa.glasmio.glass.render.highlight.NativeVibrantColorMatrixBlender
@@ -106,6 +107,8 @@ fun rememberGlassMorphRenderer(
 ): GlassMorphRenderer {
     val density = LocalDensity.current
     val appearance = LocalGlassAppearance.current
+    val performance = LocalGlassPerformance.current
+    val effectiveScale = resolveEffectiveBackdropSamplingScale(renderScale, performance.resolvedRenderScale)
     val view = LocalView.current
     val graphicsContext = LocalGraphicsContext.current
     val source = rememberGraphicsLayer()
@@ -114,8 +117,8 @@ fun rememberGlassMorphRenderer(
     val atlasProducer = rememberGraphicsLayer()
     val atlasBacking = rememberGraphicsLayer()
     val materialDark = materialPreset != null && isDark
-    val renderer = remember(backdrop, density, blurRadius, renderScale, source, refracted, material, appearance, programs, materialPreset, materialDark) {
-        GlassMorphRenderer(backdrop, density, blurRadius, renderScale, source, refracted, material, appearance, programs, materialPreset, materialDark)
+    val renderer = remember(backdrop, density, blurRadius, effectiveScale, source, refracted, material, appearance, programs, materialPreset, materialDark) {
+        GlassMorphRenderer(backdrop, density, blurRadius, effectiveScale, source, refracted, material, appearance, programs, materialPreset, materialDark)
     }
     val colorManagement = remember(view) { { nativeGlassNeedsColorManagement(view) } }
     val headroom = remember(view) { { nativeGlassDisplayHeadroom(view) } }
@@ -194,6 +197,7 @@ class GlassMorphRenderer(
     private val materialPreset: NavigationGlassMaterial? = null,
     private val materialDark: Boolean = false,
 ) {
+    internal val effectiveRenderScale: Float get() = renderScale
     // Hosts remember this renderer while inactive; most never morph. Compile each program on its
     // first use. Shared menu programs already exist and keep their original release binding.
     private val shaderDelegate = lazy(LazyThreadSafetyMode.NONE) {
@@ -1230,8 +1234,8 @@ fun rememberMorphingNavigationGlass(
                 val opticalScale = maxOf(1f, sampleScale.x, sampleScale.y)
                 val profile = navigationGlassGeometryProfile(size.minDimension / density, surfaceMaterial)
                 val fillRatio = if (surfaceMaterial == NavigationGlassMaterial.Clear) 1f else 8f / 5f
-                val mipLod = nativeNavigationGlassLod(surfaceFrost.toPx() * opticalScale * DefaultGlassRenderScale * fillRatio)
-                val mipSupport = navigationGlassMipSupport(mipLod) / DefaultGlassRenderScale
+                val mipLod = nativeNavigationGlassLod(surfaceFrost.toPx() * opticalScale * renderer.effectiveRenderScale * fillRatio)
+                val mipSupport = navigationGlassMipSupport(mipLod) / renderer.effectiveRenderScale
                 val customOptics = lensSource || refractionHeight.value.isFinite() || refractionAmount.value.isFinite()
                 val raySupport = if (customOptics) {
                     val amount = if (lensSource) 28.dp.toPx()

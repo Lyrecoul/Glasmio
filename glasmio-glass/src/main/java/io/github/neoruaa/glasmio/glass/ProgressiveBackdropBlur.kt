@@ -41,6 +41,11 @@ private enum class ProgressiveBlurKernel(val limit: Int) {
     val verticalFade by lazy { progressiveBlurPassShader(isVertical = true, limit = limit, fadeLowRadius = true) }
 }
 
+internal val ProgressiveBlurShortHorizontalShader: String get() = ProgressiveBlurKernel.Short.horizontal
+internal val ProgressiveBlurShortVerticalFadeShader: String get() = ProgressiveBlurKernel.Short.verticalFade
+internal val ProgressiveBlurMediumHorizontalShader: String get() = ProgressiveBlurKernel.Medium.horizontal
+internal val ProgressiveBlurMediumVerticalFadeShader: String get() = ProgressiveBlurKernel.Medium.verticalFade
+
 /**
  * AndroidX progressive blur uses two separable Gaussian passes and evaluates the blur radius at
  * every pixel. This local copy keeps the behavior available until the API reaches our Compose BOM.

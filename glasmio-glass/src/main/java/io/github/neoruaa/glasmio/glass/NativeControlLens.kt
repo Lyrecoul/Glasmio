@@ -667,6 +667,22 @@ private const val NativeControlProducerManagedColor = GlassColorSpaceShaderFunct
 float4 nativeControlProducerDecode(float4 value) { return glassWorkingToNativeGammaPremul(value); }
 float4 nativeControlProducerEncode(float4 value) { return glassNativeGammaToWorkingPremul(value); }
 """
+
+internal fun nativeControlLensShareablePrewarmSources(colorManaged: Boolean): List<String> {
+    val colorFunctions = if (colorManaged) NativeControlProducerManagedColor else NativeControlProducerIdentityColor
+    return listOf(
+        // Extract atlas shader for switches/sliders (warp=true) and segmented/tabs (warp=false).
+        colorFunctions + nativeControlLensExtractShaderFunctions(warp = true, hardwareLinear = true) +
+            NativeControlLensExtractAtlasMain,
+        colorFunctions + nativeControlLensExtractShaderFunctions(warp = false, hardwareLinear = true) +
+            NativeControlLensExtractAtlasMain,
+        // Gaussian H/V atlas shader used by TabBarIndicator (planeOnly=true, unwarpedSource=true/false).
+        colorFunctions + nativeControlManagedAtlasGaussian(tapLimit = 4, planeOnly = true, unwarpedSource = true),
+        colorFunctions + nativeControlManagedAtlasGaussian(tapLimit = 4, planeOnly = true, unwarpedSource = false),
+        colorFunctions + nativeControlManagedAtlasGaussian(tapLimit = 8, planeOnly = true, unwarpedSource = true),
+        colorFunctions + nativeControlManagedAtlasGaussian(tapLimit = 8, planeOnly = false, unwarpedSource = false),
+    )
+}
 private const val NativeControlManagedGaussian = """
 uniform shader content;
 uniform float2 gaussianAxis;

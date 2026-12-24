@@ -459,6 +459,10 @@ fun <T> GlasmioSegmentedControl(
                 positionStepPx = tabWidthPx,
             )
         }
+        val performance = LocalGlassPerformance.current
+        androidx.compose.runtime.SideEffect {
+            motion.minFrameIntervalNanos = { performance.minFrameIntervalNanos }
+        }
         var pressedIndex by remember(motion) { mutableIntStateOf(-1) }
         LaunchedEffect(selectedIndex, enabled, motion) {
             if (!enabled) motion.cancelPress()

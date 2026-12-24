@@ -286,11 +286,12 @@ private fun <T> AdaptiveSegmentedRenderer(
             }
         }
         val running = tracks.any { it.running }
+        val performance by rememberUpdatedState(LocalGlassPerformance.current)
         LaunchedEffect(running, tracks) {
             if (!running) return@LaunchedEffect
             var previous = withFrameNanos { it }
             while (tracks.any { it.running }) {
-                val frame = withFrameNanos { it }
+                val frame = awaitThrottledFrameNanos(previous, performance.minFrameIntervalNanos)
                 val seconds = (frame - previous) / 1_000_000_000f
                 tracks.forEach { it.advance(seconds) }
                 previous = frame

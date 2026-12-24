@@ -128,4 +128,25 @@ class RuntimeShaderPoolTest {
         assertNotSame(shader, third.obtainRuntimeShader("key", source))
         assertEquals(2, compiled)
     }
+
+    @Test
+    fun containsReflectsPoolMembershipAndRepeatedResetsStayZeroed() {
+        val pool = RuntimeShaderPool()
+        assertEquals(false, pool.contains(source))
+        val shader = FakeShader(source)
+        pool.release(source, shader)
+        assertEquals(true, pool.contains(source))
+        val first = pool.acquire(source)
+        assertSame(shader, first)
+        assertEquals(false, pool.contains(source))
+        // Mutate uniforms again and verify cached zero arrays still clear every slot.
+        shader.setFloatUniform("size", 9f, 10f)
+        shader.setIntUniform("count", 42)
+        pool.release(source, shader)
+        assertEquals(true, pool.contains(source))
+        val second = pool.acquire(source)
+        assertSame(shader, second)
+        assertEquals(0f, shader.floats.getValue("size").maxOf { kotlin.math.abs(it) }, 0f)
+        assertEquals(0, shader.ints.getValue("count").single())
+    }
 }

@@ -83,6 +83,7 @@ class LiquidMenuMorphMotion {
     private var request = 0
     private var runningRequest: Int? = null
     private var runningJob: Job? = null
+    internal var minFrameIntervalNanos: () -> Long = { 0L }
 
     private val x = LiquidMenuSpring()
     private val y = LiquidMenuSpring()
@@ -218,7 +219,7 @@ class LiquidMenuMorphMotion {
         try {
             var previousFrame = withFrameNanos { it }
             while (currentRequest == request) {
-                val currentFrame = withFrameNanos { it }
+                val currentFrame = awaitThrottledFrameNanos(previousFrame, minFrameIntervalNanos())
                 val seconds = ((currentFrame - previousFrame) / 1_000_000_000.0).toFloat()
                 previousFrame = currentFrame
                 if (advanceBy(seconds)) return

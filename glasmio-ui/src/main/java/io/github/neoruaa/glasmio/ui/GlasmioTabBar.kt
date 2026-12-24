@@ -48,6 +48,7 @@ import com.kyant.shapes.Capsule
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassAppearance
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.LocalGlassPerformance
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
 import io.github.neoruaa.glasmio.glass.LocalGlassBackdrop
 import io.github.neoruaa.glasmio.glass.NativeControlLensStyle
@@ -301,6 +302,10 @@ fun <T> GlasmioTabBar(
                     scope.launch { dragOffset.snapTo(amount.x) }
                 },
             )
+        }
+        val performance = LocalGlassPerformance.current
+        SideEffect {
+            animation.minFrameIntervalNanos = { performance.minFrameIntervalNanos }
         }
         val indicatorWidthPx by remember(animation) {
             derivedStateOf { animation.widthPx.roundToInt().coerceAtLeast(1) }

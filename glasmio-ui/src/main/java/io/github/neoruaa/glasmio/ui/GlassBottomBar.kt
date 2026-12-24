@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.ReadOnlyComposable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
@@ -607,6 +608,10 @@ fun <T> GlasmioNavigationBar(
                     }
                 },
             )
+        }
+        val performance = LocalGlassPerformance.current
+        SideEffect {
+            selectionMotion.minFrameIntervalNanos = { performance.minFrameIntervalNanos }
         }
         val onUserSelected: (T) -> Unit = remember(selectionMotion, compactState, stableOnSelected) {
             { key ->

@@ -186,6 +186,7 @@ class MainActivity : ComponentActivity() {
             (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
         appDarkAppearance = initialPreferences.dark
         io.github.neoruaa.glasmio.glass.render.configureGlassDynamicRange(window, initialPreferences.hdrOutput)
+        io.github.neoruaa.glasmio.glass.render.configureGlassFrameRate(window, initialPreferences.glassQuality.maxFrameRate)
         val systemBarStyle = SystemBarStyle.auto(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT) { resources ->
             appDarkAppearance ?: ((resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES)
         }
@@ -214,8 +215,12 @@ class MainActivity : ComponentActivity() {
             fun updatePreferences(next: DemoPreferences, synchronous: Boolean = true) {
                 if (next == preferences) return
                 val outputChanged = next.hdrOutput != preferences.hdrOutput
+                val qualityChanged = next.glassQuality != preferences.glassQuality
                 next.save(applicationContext, synchronous = synchronous || outputChanged)
                 preferences = next
+                if (qualityChanged) {
+                    io.github.neoruaa.glasmio.glass.render.configureGlassFrameRate(window, next.glassQuality.maxFrameRate)
+                }
                 if (outputChanged) recreate()
             }
             val dark = preferences.dark
@@ -251,6 +256,9 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(if (dark) Color.Black else Color.White)
                     .consumeWindowInsets(systemBarInsets))
             } else {
+                LaunchedEffect(preferences.hdrOutput) {
+                    prewarmGlasmioShaders(GlasmioShaderPrewarmOptions(colorManaged = preferences.hdrOutput))
+                }
                 GlasmioIconProvider(symbolTypeface = loadedAssets.symbolTypeface) {
                     GlasmioTheme(
                         isDark = dark,
@@ -259,6 +267,7 @@ class MainActivity : ComponentActivity() {
                             reduceTransparency = reduceTransparency,
                             glassDiffusion = glassDiffusion,
                         ),
+                        performance = GlassPerformance.fromQuality(preferences.glassQuality),
                     ) {
                         CompositionLocalProvider(
                             LocalSampleAssets provides loadedAssets,
@@ -274,6 +283,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.fpsCounter, { updatePreferences(preferences.copy(fpsCounter = it)) },
                                     preferences.separateNavigationItem, { updatePreferences(preferences.copy(separateNavigationItem = it)) },
                                     preferences.alwaysExpandNavigationBar, { updatePreferences(preferences.copy(alwaysExpandNavigationBar = it)) },
+                                    preferences.glassQuality, { updatePreferences(preferences.copy(glassQuality = it)) },
                                 )
                                 if (preferences.fpsCounter) DemoFpsCounter(
                                     Modifier.align(Alignment.TopEnd).statusBarsPadding()
@@ -388,6 +398,8 @@ private fun SampleNavigation(
     onDetachTrailingItem: (Boolean) -> Unit,
     alwaysExpandNavigationBar: Boolean,
     onAlwaysExpandNavigationBar: (Boolean) -> Unit,
+    glassQuality: GlassQuality,
+    onGlassQuality: (GlassQuality) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
@@ -451,6 +463,8 @@ private fun SampleNavigation(
     val currentOnDetachTrailingItem by rememberUpdatedState(onDetachTrailingItem)
     val currentAlwaysExpandNavigationBar by rememberUpdatedState(alwaysExpandNavigationBar)
     val currentOnAlwaysExpandNavigationBar by rememberUpdatedState(onAlwaysExpandNavigationBar)
+    val currentGlassQuality by rememberUpdatedState(glassQuality)
+    val currentOnGlassQuality by rememberUpdatedState(onGlassQuality)
     val navigate: (String) -> Unit = { route ->
         val stack = tabStacks.getValue(selectedRoot)
         if (stack.last().sampleRouteName() != route) stack.add(sampleEntryKey(route, selectedRoot, level = stack.size))
@@ -638,6 +652,7 @@ private fun SampleNavigation(
                                                                     currentAlwaysExpandNavigationBar, currentOnAlwaysExpandNavigationBar,
                                                                     currentHdrEffects, currentOnHdrEffects,
                                                                     currentFpsCounter, currentOnFpsCounter,
+                                                                    currentGlassQuality, currentOnGlassQuality,
                                                                     navigate,
                                                                 )
                                                                 "Liquid Glass" -> LiquidGlassDemo(
@@ -2107,6 +2122,8 @@ private fun DemoSettings(
     onHdrEffects: (Boolean) -> Unit,
     fpsCounter: Boolean,
     onFpsCounter: (Boolean) -> Unit,
+    glassQuality: GlassQuality,
+    onGlassQuality: (GlassQuality) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val shaderEffectsSupported = isRuntimeShaderSupported()
@@ -2145,6 +2162,23 @@ private fun DemoSettings(
                         checked = shaderEffectsSupported && hdrEffects,
                         onCheckedChange = onHdrEffects,
                         isEnabled = shaderEffectsSupported && !reduceTransparency, showTopSeparator = true,
+                    )
+                }
+                SettingsCardGroup("Performance") {
+                    GlasmioListPreference(
+                        modifier = Modifier.testTag("settings-glass-quality"),
+                        title = { Text("Glass Quality") },
+                        selectedValue = glassQuality,
+                        values = GlassQuality.entries,
+                        valueText = { quality ->
+                            when (quality) {
+                                GlassQuality.Full -> "Full"
+                                GlassQuality.Balanced -> "Balanced (0.75x, 60 fps)"
+                                GlassQuality.Light -> "Light (0.5x, 30 fps)"
+                            }
+                        },
+                        onValueSelected = onGlassQuality,
+                        showTopSeparator = false,
                     )
                 }
                 SettingsCardGroup("Layout") {

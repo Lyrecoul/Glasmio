@@ -48,16 +48,19 @@ import androidx.compose.ui.layout.Measurable
 import androidx.compose.ui.layout.MeasureResult
 import androidx.compose.ui.layout.MeasureScope
 import androidx.compose.ui.layout.findRootCoordinates
+import androidx.compose.ui.node.CompositionLocalConsumerModifierNode
 import androidx.compose.ui.node.DrawModifierNode
 import androidx.compose.ui.node.GlobalPositionAwareModifierNode
 import androidx.compose.ui.node.LayoutModifierNode
 import androidx.compose.ui.node.ModifierNodeElement
 import androidx.compose.ui.node.ObserverModifierNode
+import androidx.compose.ui.node.currentValueOf
 import androidx.compose.ui.node.observeReads
 import androidx.compose.ui.node.invalidateDraw
 import androidx.compose.ui.node.requireGraphicsContext
 import androidx.compose.ui.node.requireLayoutDirection
 import androidx.compose.ui.node.requireView
+import io.github.neoruaa.glasmio.core.LocalGlassPerformance
 import androidx.compose.ui.platform.InspectorInfo
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Density
@@ -424,7 +427,8 @@ private class DrawBackdropNode(
     var onDrawFront: (DrawScope.() -> Unit)?,
     luminanceOnly: Boolean,
     var sampleBounds: (() -> Rect)?,
-) : LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode, Modifier.Node() {
+) : LayoutModifierNode, DrawModifierNode, GlobalPositionAwareModifierNode, ObserverModifierNode,
+    CompositionLocalConsumerModifierNode, Modifier.Node() {
 
     // The retained layer block must refresh its outline even when only the shape changes.
     var shapeProvider by mutableStateOf(initialShapeProvider)
@@ -461,6 +465,11 @@ private class DrawBackdropNode(
     private var luminanceRevision = 0L
     private var luminanceProbeRevision = 0L
     private var lastLuminanceStartNanos = 0L
+    private var cachedMinFrameIntervalNanos = 0L
+    private var cachedLuminanceIntervalNanos = 33_333_333L
+    private var lastDrawNanos = 0L
+    private var throttledInvalidateRunnable: Runnable? = null
+    private var throttledInvalidateView: android.view.View? = null
     private var sourceObservation: (() -> Unit)? = null
     private var dynamicRangeObservation: (() -> Unit)? = null
     private val layerHeadroomTracker = NativeGlassLayerHeadroomTracker()
@@ -480,10 +489,44 @@ private class DrawBackdropNode(
     private var luminanceSampleSourceEffect: Any? = null
     private var luminanceSampleSourceColorFilter: Any? = null
     private var luminanceSampleSourceBlendMode: Any? = null
+
+    private fun clearThrottledInvalidate() {
+        val runnable = throttledInvalidateRunnable ?: return
+        throttledInvalidateView?.removeCallbacks(runnable)
+        throttledInvalidateRunnable = null
+        throttledInvalidateView = null
+    }
+
+    private fun scheduleOrInvalidateDraw() {
+        val minInterval = cachedMinFrameIntervalNanos
+        val lastDraw = lastDrawNanos
+        if (minInterval > 0L && lastDraw > 0L) {
+            val elapsed = System.nanoTime() - lastDraw
+            val threshold = (minInterval * 88L) / 100L
+            if (elapsed in 0 until threshold) {
+                if (throttledInvalidateRunnable == null) {
+                    val view = requireView()
+                    val delayMs = ((minInterval - elapsed) + 999_999L) / 1_000_000L
+                    val runnable = Runnable {
+                        throttledInvalidateRunnable = null
+                        throttledInvalidateView = null
+                        if (isAttached) invalidateDraw()
+                    }
+                    throttledInvalidateRunnable = runnable
+                    throttledInvalidateView = view
+                    view.postDelayed(runnable, delayMs)
+                }
+                return
+            }
+        }
+        clearThrottledInvalidate()
+        invalidateDraw()
+    }
+
     private val onBackdropSourceChanged: () -> Unit = {
         if (isAttached && !keepsStaticSourceRecording()) {
             recordedSourceSignature = null
-            invalidateDraw()
+            scheduleOrInvalidateDraw()
             luminanceState?.let { state ->
                 luminanceRevision++
                 luminanceSourceDirty = true
@@ -870,6 +913,8 @@ private class DrawBackdropNode(
     }
 
     override fun ContentDrawScope.draw() {
+        clearThrottledInvalidate()
+        lastDrawNanos = System.nanoTime()
         if (backdrop.hasDeferredSharedCapture()) {
             backdrop.observeDetachedSharedBackdrop(this@DrawBackdropNode, layoutCoordinates, drawContext.canvas)
         }
@@ -886,6 +931,9 @@ private class DrawBackdropNode(
             drawContent()
             return
         }
+        val performance = currentValueOf(LocalGlassPerformance)
+        cachedMinFrameIntervalNanos = performance.minFrameIntervalNanos
+        cachedLuminanceIntervalNanos = performance.minLuminanceIntervalNanos
         val view = requireView()
         val managed = nativeGlassNeedsColorManagement(view)
         val rawHeadroom = nativeGlassRawDisplayHeadroom(view)
@@ -900,6 +948,7 @@ private class DrawBackdropNode(
         val headroomChanged = effectScope.nativeGlassHeadroom != headroom
         effectScope.nativeGlassHeadroom = headroom
         val rawScale = samplingScale(size, this)
+        val requestedScale = resolveEffectiveBackdropSamplingScale(rawScale, performance.resolvedRenderScale)
         val staticBackdrop = (backdrop as? LayerBackdrop)?.takeIf {
             it.staticContent && android.os.Build.VERSION.SDK_INT >= 36 &&
                 onDrawBackdrop === DefaultOnDrawBackdrop &&
@@ -907,7 +956,7 @@ private class DrawBackdropNode(
         }
         val canShareStatic = staticBackdrop != null && rawScale in 0.25f..0.5f &&
             layoutCoordinates?.let { staticBackdrop.unitTranslationTo(it) } != null
-        val effectiveScale = if (canShareStatic) 0.5f else rawScale
+        val effectiveScale = if (canShareStatic) 0.5f else requestedScale
         val geometryChanged = effectScope.update(this, effectiveScale)
         val revision = effectRevision
         if (revision != appliedEffectRevision || geometryChanged || colorSpaceChanged || headroomChanged) {
@@ -1208,8 +1257,8 @@ private class DrawBackdropNode(
             var capturedRevision = luminanceProbeRevision
             try {
                 val elapsed = System.nanoTime() - lastLuminanceStartNanos
-                // Bound readback to 30 Hz, with at most one snapshot in flight.
-                val waitNanos = 33_333_333L - elapsed
+                // Bound readback to at most 30 Hz (or slower when configured by GlassPerformance), with one snapshot in flight.
+                val waitNanos = maxOf(33_333_333L, cachedLuminanceIntervalNanos) - elapsed
                 if (waitNanos > 0L) delay((waitNanos + 999_999L) / 1_000_000L)
                 if (!isAttached || generation != luminanceGeneration || luminanceState !== state) return@launch
                 if (luminanceSourceDirty) {
@@ -1368,6 +1417,8 @@ private class DrawBackdropNode(
     }
 
     override fun onDetach() {
+        clearThrottledInvalidate()
+        lastDrawNanos = 0L
         sourceObservation?.invoke()
         sourceObservation = null
         dynamicRangeObservation?.invoke()

@@ -58,6 +58,7 @@ internal class NavigationTabMotion(
     private var liftedFor = 0f
     private var renderJob: Job? = null
     private var positionJob: Job? = null
+    internal var minFrameIntervalNanos: () -> Long = { 0L }
 
     private var filteredPosition = initialCenterPx / density
     private var filteredVelocity = 0f
@@ -236,7 +237,11 @@ internal class NavigationTabMotion(
         renderJob = animationScope.launch {
             var previousFrame = 0L
             val motion = coroutineContext[MotionDurationScale]
-            while (needsFrame) withFrameNanos { now ->
+            while (needsFrame) {
+                val now = io.github.neoruaa.glasmio.core.awaitThrottledFrameNanos(
+                    previousFrame,
+                    minFrameIntervalNanos(),
+                )
                 val scale = motion?.scaleFactor ?: 1f
                 if (scale <= 0f) {
                     center.finish()

@@ -104,9 +104,11 @@ fun GlasmioTheme(
     spacing: GlasmioSpacing = GlasmioSpacing(),
     dynamicTypeSize: IosDynamicTypeSize? = null,
     letterSpacing: TextUnit = TextUnit.Unspecified,
+    performance: GlassPerformance = GlassPerformance.Default,
     content: @Composable () -> Unit,
 ) {
     ProvideGlasmioDisplayCutoutFix()
+    ApplyGlassViewFrameRate(performance.resolvedMaxFrameRate)
     val textStyles = rememberGlasmioTextStyles(dynamicTypeSize, typography, letterSpacing)
     val sizedTypography = if (dynamicTypeSize == null) typography
         else textStyles.resizeMaterialTypography(typography)
@@ -115,6 +117,7 @@ fun GlasmioTheme(
     CompositionLocalProvider(
         LocalGlassColors provides colors,
         LocalGlassAppearance provides appearance,
+        LocalGlassPerformance provides performance,
         LocalGlassDimensions provides dimensions,
         LocalGlasmioShapes provides shapes,
         LocalGlasmioSpacing provides spacing,
@@ -134,6 +137,7 @@ object GlasmioTheme {
     }
     val colors: GlassColors @Composable @ReadOnlyComposable get() = LocalGlassColors.current
     val appearance: GlassAppearance @Composable @ReadOnlyComposable get() = LocalGlassAppearance.current
+    val performance: GlassPerformance @Composable @ReadOnlyComposable get() = LocalGlassPerformance.current
     val dimensions: GlassDimensions @Composable @ReadOnlyComposable get() = LocalGlassDimensions.current
     val shapes: GlasmioShapes @Composable @ReadOnlyComposable get() = LocalGlasmioShapes.current
     val spacing: GlasmioSpacing @Composable @ReadOnlyComposable get() = LocalGlasmioSpacing.current

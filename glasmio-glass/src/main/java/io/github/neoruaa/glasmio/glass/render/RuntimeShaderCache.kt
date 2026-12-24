@@ -61,7 +61,7 @@ internal class RuntimeShaderCacheImpl(
  * this parser does not recognize are never shared; their owners compile as before.
  */
 internal class RuntimeShaderPool(
-    private val capacity: Int = 48,
+    private val capacity: Int = 64,
     private val perSource: Int = 4,
 ) {
     internal class Slot(val name: String, val count: Int, val integer: Boolean)
@@ -71,10 +71,14 @@ internal class RuntimeShaderPool(
     // Reset plans are parsed once per source and only when a program is actually reused,
     // never while a detaching scope releases its programs.
     private val plans = HashMap<String, Plan>()
+    private val zeroFloats = HashMap<Int, FloatArray>()
+    private val zeroInts = HashMap<Int, IntArray>()
     private class Plan(val slots: List<Slot>?)
     private var size = 0
 
     internal val idleCount: Int get() = size
+
+    fun contains(source: String): Boolean = !idle[source].isNullOrEmpty()
 
     fun acquire(source: String): RuntimeShader? {
         val shaders = idle[source] ?: return null
@@ -85,8 +89,8 @@ internal class RuntimeShaderPool(
         val slots = plans.getOrPut(source) { Plan(uniformSlots(source)) }.slots ?: return null
         return try {
             for (slot in slots) {
-                if (slot.integer) shader.setIntUniform(slot.name, IntArray(slot.count))
-                else shader.setFloatUniform(slot.name, FloatArray(slot.count))
+                if (slot.integer) shader.setIntUniform(slot.name, zeroInts.getOrPut(slot.count) { IntArray(slot.count) })
+                else shader.setFloatUniform(slot.name, zeroFloats.getOrPut(slot.count) { FloatArray(slot.count) })
             }
             shader
         } catch (_: RuntimeException) {

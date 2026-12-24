@@ -924,11 +924,10 @@ internal fun Modifier.navigationGlassBackgroundResolved(
                     } ?: coating.asComposeRenderEffect()
                 } else if (nativeRecipe == null && navigationMaterial && !isDark && !preserveBackdropColors) liftNavigationShadows()
                 if (isRuntimeShaderSupported() && sampledPressRenderer != null) {
-                    val captureScale = samplingScale(size, this)
-                    val source = sampledPressHighlight?.invoke(size / captureScale)
+                    val captureScale = storage?.samplingScale ?: samplingScale(size, this)
+                    val source = sampledPressHighlight?.invoke(storage?.fullSize ?: (size / captureScale))
                     val press = source?.highlight
                     if (source != null && press != null && press.glowProgress > 0f) {
-                        val storage = this as? io.github.neoruaa.glasmio.glass.render.BackdropEffectScopeImpl
                         val fullResolution = storage?.nativeMaterialCompleted == true
                         val outputScale = if (fullResolution) 1f else captureScale
                         val outputOrigin = if (fullResolution) requireNotNull(storage).materialOutputOrigin else Offset(padding, padding)

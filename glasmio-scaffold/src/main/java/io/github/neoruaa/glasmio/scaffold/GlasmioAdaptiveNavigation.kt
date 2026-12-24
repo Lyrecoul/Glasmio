@@ -308,11 +308,16 @@ fun GlasmioAdaptiveNavigationScaffold(
     }
     // Endpoint publication can occur on every layout pass. Keep clock ownership
     // separate so changing a target cannot cancel/restart its frame integration.
+    val performance by rememberUpdatedState(io.github.neoruaa.glasmio.core.LocalGlassPerformance.current)
     LaunchedEffect(native.running) {
         if (!native.running) return@LaunchedEffect
         val scale = currentCoroutineContext()[MotionDurationScale]?.scaleFactor ?: 1f
         var previous = 0L
-        while (native.running) withFrameNanos { now ->
+        while (native.running) {
+            val now = io.github.neoruaa.glasmio.core.awaitThrottledFrameNanos(
+                previous,
+                performance.minFrameIntervalNanos,
+            )
             val dt = if (previous == 0L) 0f else (now - previous) / 1e9f / scale.coerceAtLeast(.01f)
             previous = now
             native.advance(dt, scale == 0f)

@@ -2,6 +2,7 @@ package io.github.neoruaa.glasmio.sample
 
 import android.content.Context
 import io.github.neoruaa.glasmio.core.DefaultGlassDiffusion
+import io.github.neoruaa.glasmio.core.GlassQuality
 import io.github.neoruaa.glasmio.core.normalizeGlassDiffusion
 
 /** Host settings survive a fresh process; component examples keep their own local state. */
@@ -14,6 +15,7 @@ internal data class DemoPreferences(
     val rtl: Boolean = false,
     val separateNavigationItem: Boolean = true,
     val alwaysExpandNavigationBar: Boolean = false,
+    val glassQuality: GlassQuality = GlassQuality.Full,
 ) {
     val hdrOutput: Boolean get() = hdrEffects && !reduceTransparency
 
@@ -28,6 +30,7 @@ internal data class DemoPreferences(
             .putBoolean("rtl", rtl)
             .putBoolean("separateNavigationItem", separateNavigationItem)
             .putBoolean("alwaysExpandNavigationBar", alwaysExpandNavigationBar)
+            .putString("glassQuality", glassQuality.name)
         if (synchronous) editor.commit() else editor.apply()
     }
 
@@ -36,6 +39,7 @@ internal data class DemoPreferences(
 
         fun load(context: Context, systemDark: Boolean): DemoPreferences {
             val values = context.getSharedPreferences(StoreName, Context.MODE_PRIVATE)
+            val savedQuality = values.getString("glassQuality", null)
             return DemoPreferences(
                 dark = values.getBoolean("dark", systemDark),
                 reduceTransparency = values.getBoolean("reduceTransparency", false),
@@ -45,6 +49,7 @@ internal data class DemoPreferences(
                 rtl = values.getBoolean("rtl", false),
                 separateNavigationItem = values.getBoolean("separateNavigationItem", true),
                 alwaysExpandNavigationBar = values.getBoolean("alwaysExpandNavigationBar", false),
+                glassQuality = GlassQuality.entries.firstOrNull { it.name == savedQuality } ?: GlassQuality.Full,
             )
         }
     }

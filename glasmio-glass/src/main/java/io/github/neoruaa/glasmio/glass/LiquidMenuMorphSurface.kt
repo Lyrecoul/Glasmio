@@ -94,6 +94,10 @@ fun LiquidMenuMorphSurface(
     val context = materialContext ?: rememberGlassMaterialContext()
     val colors = context.colors
     val appearance = LocalGlassAppearance.current
+    val performance = LocalGlassPerformance.current
+    androidx.compose.runtime.SideEffect {
+        motion.minFrameIntervalNanos = { performance.minFrameIntervalNanos }
+    }
     val standardSourceMaterial = remember(sourceHasGlassBackground, sourceMaterial, sourceMaterialPaint,
         sourceMaterialEffect, context.darkFraction, appearance.resolvedGlassDiffusion) {
         if (sourceHasGlassBackground && sourceMaterialPaint == null && sourceMaterialEffect == null)
@@ -357,14 +361,22 @@ fun LiquidMenuMorphSurface(
                 val sourceGeometry = knownSourceMaterial?.let {
                     navigationGlassGeometryProfile(it.minimumDimension.takeIf(Float::isFinite) ?: (sourceExtent / density), sourceMaterial)
                 }
-                val capture = if (appearance.usesBackdrop && sourceGeometry?.captureScale == 0.5f) {
-                    val frost = sourceFrost.toPx() * sourceGeometry.captureScale
+                val expectedSourceScale = sourceGeometry?.let {
+                    io.github.neoruaa.glasmio.glass.render.resolveEffectiveBackdropSamplingScale(
+                        it.captureScale,
+                        performance.resolvedRenderScale,
+                    )
+                }
+                val capture = if (appearance.usesBackdrop && sourceGeometry != null &&
+                    expectedSourceScale != null && expectedSourceScale == renderer.effectiveRenderScale
+                ) {
+                    val frost = sourceFrost.toPx() * expectedSourceScale
                     val clear = sourceMaterial == NavigationGlassMaterial.Clear
                     val maximumLod = nativeNavigationGlassLod(if (clear) frost else frost * (8f / 5f))
                     val outer = if (clear || !appearance.usesRefraction) 0f else
-                        sourceGeometry.outerAmount * density * sourceGeometry.captureScale
+                        sourceGeometry.outerAmount * density * expectedSourceScale
                     alignNavigationGlassCapture(captureBounds, motion.sourceBounds.topLeft - rootScreenOrigin,
-                        navigationGlassMipSupport(maximumLod) + outer, sourceGeometry.captureScale, maximumLod)
+                        navigationGlassMipSupport(maximumLod) + outer, expectedSourceScale, maximumLod)
                 } else captureBounds
                 if (sourceHasGlassBackground && knownSourceMaterial == null && frame.contentProgress < 1f && outgoing != null) {
                     val sourceShape = LiquidMenuContour(Rect(Offset.Zero, outgoing.size),

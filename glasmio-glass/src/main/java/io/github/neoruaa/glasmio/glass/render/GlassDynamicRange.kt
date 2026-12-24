@@ -99,6 +99,7 @@ fun SyncOverlayWindowDynamicRange(
     hostView: View,
     dialogWindow: Window? = null,
 ) {
+    SyncOverlayWindowFrameRate(hostView = hostView, dialogWindow = dialogWindow)
     val overlayView = LocalView.current
     val hostAttributes = hostView.rootView.layoutParams as? WindowManager.LayoutParams
     val hostColorMode = hostAttributes?.colorMode

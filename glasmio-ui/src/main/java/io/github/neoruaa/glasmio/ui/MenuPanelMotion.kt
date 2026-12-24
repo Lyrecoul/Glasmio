@@ -88,6 +88,7 @@ internal class MenuPanelFlex(private val density: Float, opensAbove: Boolean) {
 
     private var input: MenuPanelInput? = null
     private var animationTime = 0L
+    internal var minFrameIntervalNanos: () -> Long = { 0L }
 
     fun applyTo(layer: GraphicsLayerScope, progress: Float = 1f) = with(layer) {
         val transform = frame
@@ -116,21 +117,23 @@ internal class MenuPanelFlex(private val density: Float, opensAbove: Boolean) {
         val durationScale = coroutineContext[MotionDurationScale]
         animationTime = 0L
         while (channels.any { !it.isSettled } || !verticalTracking.isSettled) {
-            withFrameNanos { now ->
-                val factor = durationScale?.scaleFactor ?: 1f
-                if (factor <= 0f) {
-                    verticalTracking.finish()
-                    retarget()
-                    channels.forEach { it.finish() }
-                } else if (animationTime != 0L) {
-                    val seconds = (now - animationTime) / 1_000_000_000f / factor
-                    verticalTracking.advance(seconds)
-                    retarget()
-                    channels.forEach { it.advance(seconds) }
-                }
-                animationTime = now
-                publish()
+            val now = io.github.neoruaa.glasmio.core.awaitThrottledFrameNanos(
+                animationTime,
+                minFrameIntervalNanos(),
+            )
+            val factor = durationScale?.scaleFactor ?: 1f
+            if (factor <= 0f) {
+                verticalTracking.finish()
+                retarget()
+                channels.forEach { it.finish() }
+            } else if (animationTime != 0L) {
+                val seconds = (now - animationTime) / 1_000_000_000f / factor
+                verticalTracking.advance(seconds)
+                retarget()
+                channels.forEach { it.advance(seconds) }
             }
+            animationTime = now
+            publish()
         }
         // Avoid leaving a subpixel transform when a release already falls inside the tolerance.
         channels.forEach { it.finish() }
@@ -187,8 +190,12 @@ internal fun rememberMenuPanelFlex(
     isReady: () -> Boolean,
 ): MenuPanelFlex {
     val density = LocalDensity.current.density
+    val performance = io.github.neoruaa.glasmio.core.LocalGlassPerformance.current
     val latestReady by rememberUpdatedState(isReady)
     val panel = remember(motion, density, opensAbove) { MenuPanelFlex(density, opensAbove) }
+    androidx.compose.runtime.SideEffect {
+        panel.minFrameIntervalNanos = { performance.minFrameIntervalNanos }
+    }
     DisposableEffect(motion, panel) {
         motion.panels.add(panel)
         onDispose { motion.panels.remove(panel) }
