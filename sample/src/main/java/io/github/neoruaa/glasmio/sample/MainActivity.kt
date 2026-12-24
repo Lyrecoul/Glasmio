@@ -173,6 +173,7 @@ private fun samplePageTitle(route: String): String = when (route) {
     "Home" -> "Glasmio"
     "MaterialTab" -> "Materials"
     "SettingsTab" -> "Settings"
+    "Showcase" -> "Optimization Lab"
     SearchTab -> "Search"
     else -> route
 }
@@ -256,8 +257,12 @@ class MainActivity : ComponentActivity() {
                 Box(Modifier.fillMaxSize().background(if (dark) Color.Black else Color.White)
                     .consumeWindowInsets(systemBarInsets))
             } else {
+                var prewarmTelemetry by remember { mutableStateOf<Pair<GlasmioShaderPrewarmResult, Long>?>(null) }
                 LaunchedEffect(preferences.hdrOutput) {
-                    prewarmGlasmioShaders(GlasmioShaderPrewarmOptions(colorManaged = preferences.hdrOutput))
+                    val startedNs = System.nanoTime()
+                    val result = prewarmGlasmioShaders(GlasmioShaderPrewarmOptions(colorManaged = preferences.hdrOutput))
+                    val elapsedMs = ((System.nanoTime() - startedNs) / 1_000_000L).coerceAtLeast(0L)
+                    prewarmTelemetry = result to elapsedMs
                 }
                 GlasmioIconProvider(symbolTypeface = loadedAssets.symbolTypeface) {
                     GlasmioTheme(
@@ -290,6 +295,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.alwaysExpandNavigationBar, { updatePreferences(preferences.copy(alwaysExpandNavigationBar = it)) },
                                     preferences.glassQuality, { updatePreferences(preferences.copy(glassQuality = it)) },
                                     preferences.cjkTypesetting, { updatePreferences(preferences.copy(cjkTypesetting = it)) },
+                                    prewarmTelemetry,
                                 )
                                 if (preferences.fpsCounter) DemoFpsCounter(
                                     Modifier.align(Alignment.TopEnd).statusBarsPadding()
@@ -408,6 +414,7 @@ private fun SampleNavigation(
     onGlassQuality: (GlassQuality) -> Unit,
     cjkTypesetting: Boolean,
     onCjkTypesetting: (Boolean) -> Unit,
+    prewarmTelemetry: Pair<GlasmioShaderPrewarmResult, Long>?,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
@@ -475,6 +482,7 @@ private fun SampleNavigation(
     val currentOnGlassQuality by rememberUpdatedState(onGlassQuality)
     val currentCjkTypesetting by rememberUpdatedState(cjkTypesetting)
     val currentOnCjkTypesetting by rememberUpdatedState(onCjkTypesetting)
+    val currentPrewarmTelemetry by rememberUpdatedState(prewarmTelemetry)
     val navigate: (String) -> Unit = { route ->
         val stack = tabStacks.getValue(selectedRoot)
         if (stack.last().sampleRouteName() != route) stack.add(sampleEntryKey(route, selectedRoot, level = stack.size))
@@ -665,6 +673,18 @@ private fun SampleNavigation(
                                                                     currentGlassQuality, currentOnGlassQuality,
                                                                     currentCjkTypesetting, currentOnCjkTypesetting,
                                                                     navigate,
+                                                                )
+                                                                "Showcase" -> ShowcaseDemo(
+                                                                    listState = layout.listState,
+                                                                    contentPadding = layout.padding,
+                                                                    largeTitle = { SampleLargeTitle(layout.title, layout.collapseProgress) },
+                                                                    glassQuality = currentGlassQuality,
+                                                                    onGlassQuality = currentOnGlassQuality,
+                                                                    fpsCounter = currentFpsCounter,
+                                                                    onFpsCounter = currentOnFpsCounter,
+                                                                    cjkTypesetting = currentCjkTypesetting,
+                                                                    onCjkTypesetting = currentOnCjkTypesetting,
+                                                                    prewarmTelemetry = currentPrewarmTelemetry,
                                                                 )
                                                                 "Liquid Glass" -> LiquidGlassDemo(
                                                                     listState = layout.listState,
@@ -1041,6 +1061,7 @@ private data class CatalogEntry(
 
 private val catalog = listOf(
     CatalogEntry("Materials", "square.stack.3d.up", "Light, depth, and refraction"),
+    CatalogEntry("Showcase", "sparkles", "Quality, FPS cap & CJK spacing", "Optimization Lab"),
     CatalogEntry("Controls", "slider.horizontal.3", "Switches and sliders"),
     CatalogEntry("Navigation", "rectangle.3.group", "Tabs and toolbars"),
     CatalogEntry("Lists", "list.bullet", "Rows and swipe actions"),
