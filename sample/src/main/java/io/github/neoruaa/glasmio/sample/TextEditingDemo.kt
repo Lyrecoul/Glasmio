@@ -49,7 +49,7 @@ internal fun TextEditingDemo(value: MutableState<TextFieldValue>, padding: Paddi
             value = value.value,
             onValueChange = { value.value = it },
             scrollState = scroll,
-            textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 20.sp),
+            textStyle = IosTypography.body.copy(color = colors.content, lineHeight = 25.sp),
             singleLine = false,
             modifier = Modifier.fillMaxSize().padding(horizontal = 4.dp, vertical = 16.dp)
                 .semantics { contentDescription = "Editable text" },

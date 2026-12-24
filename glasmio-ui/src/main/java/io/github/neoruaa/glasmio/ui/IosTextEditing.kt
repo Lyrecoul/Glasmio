@@ -95,8 +95,11 @@ import io.github.neoruaa.glasmio.glass.render.backdrops.LayerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.layerBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberCombinedBackdrop
 import io.github.neoruaa.glasmio.glass.render.backdrops.rememberLayerBackdrop
+import io.github.neoruaa.glasmio.core.GlasmioTypesetter
+import io.github.neoruaa.glasmio.core.GlasmioTypesettingVisualTransformation
 import io.github.neoruaa.glasmio.core.IosTypography
 import io.github.neoruaa.glasmio.core.LocalGlassColors
+import io.github.neoruaa.glasmio.core.LocalGlasmioTypesettingPolicy
 import io.github.neoruaa.glasmio.core.swipeBackExcluded
 import io.github.neoruaa.glasmio.glass.rememberCrossWindowBackdrop
 import kotlinx.coroutines.CoroutineScope
@@ -189,12 +192,25 @@ fun GlasmioEditableText(
 ) {
     require(maxLines > 0) { "maxLines must be positive." }
     val inputModifier = modifier.swipeBackExcluded(enabled)
+    val typesetting = LocalGlasmioTypesettingPolicy.current
+    val effectiveTextStyle = if (typesetting.enabled) {
+        remember(textStyle, typesetting) { GlasmioTypesetter.resolveTextStyle(textStyle, typesetting) }
+    } else {
+        textStyle
+    }
+    val effectiveVisualTransformation = if (typesetting.enabled && visualTransformation == VisualTransformation.None) {
+        remember(typesetting, effectiveTextStyle, value.composition) {
+            GlasmioTypesettingVisualTransformation(typesetting, effectiveTextStyle, value.composition)
+        }
+    } else {
+        visualTransformation
+    }
     val host = LocalGlasmioTextEditingHost.current
     val view = LocalView.current
     if (host == null || host.windowView !== view.rootView) {
-        BasicTextField(value, onValueChange, inputModifier, enabled, readOnly, textStyle,
+        BasicTextField(value, onValueChange, inputModifier, enabled, readOnly, effectiveTextStyle,
             keyboardOptions, keyboardActions, singleLine, maxLines,
-            visualTransformation = visualTransformation, onTextLayout = onTextLayout,
+            visualTransformation = effectiveVisualTransformation, onTextLayout = onTextLayout,
             cursorBrush = cursorBrush, decorationBox = decorationBox)
         return
     }
@@ -218,8 +234,8 @@ fun GlasmioEditableText(
     val hiddenNativeChrome = remember(realWindow) {
         object : WindowInfo by realWindow { override val isWindowFocused: Boolean get() = false }
     }
-    val offsetMapping = remember(value.annotatedString, visualTransformation) {
-        visualTransformation.filter(value.annotatedString).offsetMapping
+    val offsetMapping = remember(value.annotatedString, effectiveVisualTransformation) {
+        effectiveVisualTransformation.filter(value.annotatedString).offsetMapping
     }
     val colors = LocalGlassColors.current
     SideEffect {
@@ -347,13 +363,13 @@ fun GlasmioEditableText(
             else fieldModifier.layerBackdrop(lensRecording, reuseContent = true),
             enabled = enabled,
             readOnly = readOnly,
-            textStyle = textStyle,
+            textStyle = effectiveTextStyle,
             keyboardOptions = keyboardOptions,
             keyboardActions = keyboardActions,
             singleLine = singleLine,
             // The decoration owns scrolling and must see the entire text layout.
             maxLines = if (singleLine) 1 else Int.MAX_VALUE,
-            visualTransformation = visualTransformation,
+            visualTransformation = effectiveVisualTransformation,
             onTextLayout = { editor.layout = it; onTextLayout(it) },
             cursorBrush = SolidColor(Color.Transparent),
             decorationBox = { nativeInner ->
@@ -362,7 +378,7 @@ fun GlasmioEditableText(
                         // Match Foundation's reference-font line cap without clipping its inner layout.
                         val paragraph = rememberTextMeasurer().measure(
                             AnnotatedString("HHHHHHHHHH\nHHHHHHHHHH\nHHHHHHHHHH"),
-                            style = textStyle,
+                            style = effectiveTextStyle,
                         ).multiParagraph
                         val height = paragraph.getLineHeight(0) +
                             paragraph.getLineHeight(1) * maxOf(maxLines - 2, 0) +

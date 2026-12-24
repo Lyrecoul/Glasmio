@@ -106,3 +106,37 @@ the preset values remain unchanged and glyphs are not clipped.
 The Sample's `TypographyDemo` renders the actual presets, all source variants,
 and a category picker. Its large title, progressive blur, background, and
 scroll state use the common page shell.
+
+## CJK-Latin typesetting (opt-in)
+
+Phase 1 renders CJK-Latin spacing via virtual ASCII spaces (`' '`) styled with
+`letterSpacing = 0.sp` and `TextGeometricTransform(scaleX)` (Android `ScaleXSpan`,
+where `0.16em` maps to `0.64f`, `0.10em` maps to `0.40f`, and `0.25em` maps to `1.0f`),
+paired with an exact `OffsetMapping` and raw accessibility semantics on `GlasmioText`.
+Real Latin, numeric, unit, Emoji, and CJK boundary glyphs never receive positive
+`letterSpacing`, preventing Android Minikin's symmetric `+L/2` per-side glyph
+tearing.
+
+- `GlasmioTheme(typesetting = ...)` defaults to `GlasmioTypesettingPolicy.Disabled`
+  (explicit opt-in so existing rendering and snapshots stay unchanged).
+- `CjkLatinSpacing.AppleAuto` uses iOS-aligned asymmetric spacing: `0.16em`
+  (`scaleX = 0.64f`) for leading `CJK → Latin/digit/(/currency/Unix path '/'`
+  boundaries and `0.10em` (`scaleX = 0.40f`) for trailing `Latin/digit/)/unit → CJK`
+  boundaries (retaining `℃`/`℉` trailing spacing); `CjkLatinSpacing.HalfSpace`
+  uses symmetric `0.25em` (`scaleX = 1.0f`); `CjkLatinSpacing.Custom(em)` supports
+  symmetric `[0f, 0.5f]`.
+- `spaceBetweenCjkAndEmoji` defaults to `false` (opt-in; when enabled, inserts
+  virtual spaces outside full Emoji grapheme clusters including surrogates, VS16,
+  skin tones, ZWJ, keycaps, and regional indicator pairs).
+- `balancedHeadings` defaults to `false` to prevent mid-word CJK heading breaks
+  (opt-in for Latin titles).
+- `stabilizeCjkLineHeight` defaults to `true`, raising tight line heights to at
+  least `1.48 * fontSize` with `LineHeightStyle(Proportional, Trim.None, Mode.Fixed)`
+  so pure Latin, empty, mixed, and CJK fallback lines share stable height/baseline.
+- `neutralizeNegativeCjkTracking` applies `0.sp` to CJK runs and virtual spaces
+  while keeping Latin runs at the preset tracking.
+- `GlasmioText` applies `GlasmioTypesetter` (plus OpenType `chws`/`tnum` via
+  `GlasmioTypesetter.resolveTextStyle`) and preserves unspaced raw text semantics.
+- `GlasmioEditableText` automatically opts into `GlasmioTypesettingVisualTransformation`
+  when `LocalGlasmioTypesettingPolicy` is enabled and no custom `visualTransformation`
+  is supplied, remapping offsets cleanly and skipping active `value.composition` ranges.

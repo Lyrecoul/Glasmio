@@ -16,6 +16,7 @@ internal data class DemoPreferences(
     val separateNavigationItem: Boolean = true,
     val alwaysExpandNavigationBar: Boolean = false,
     val glassQuality: GlassQuality = GlassQuality.Full,
+    val cjkTypesetting: Boolean = false,
 ) {
     val hdrOutput: Boolean get() = hdrEffects && !reduceTransparency
 
@@ -31,6 +32,7 @@ internal data class DemoPreferences(
             .putBoolean("separateNavigationItem", separateNavigationItem)
             .putBoolean("alwaysExpandNavigationBar", alwaysExpandNavigationBar)
             .putString("glassQuality", glassQuality.name)
+            .putBoolean("cjkTypesetting", cjkTypesetting)
         if (synchronous) editor.commit() else editor.apply()
     }
 
@@ -50,6 +52,7 @@ internal data class DemoPreferences(
                 separateNavigationItem = values.getBoolean("separateNavigationItem", true),
                 alwaysExpandNavigationBar = values.getBoolean("alwaysExpandNavigationBar", false),
                 glassQuality = GlassQuality.entries.firstOrNull { it.name == savedQuality } ?: GlassQuality.Full,
+                cjkTypesetting = values.getBoolean("cjkTypesetting", false),
             )
         }
     }

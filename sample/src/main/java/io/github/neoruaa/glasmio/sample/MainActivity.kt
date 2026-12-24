@@ -268,6 +268,11 @@ class MainActivity : ComponentActivity() {
                             glassDiffusion = glassDiffusion,
                         ),
                         performance = GlassPerformance.fromQuality(preferences.glassQuality),
+                        typesetting = if (preferences.cjkTypesetting) {
+                            GlasmioTypesettingPolicy.Apple
+                        } else {
+                            GlasmioTypesettingPolicy.Disabled
+                        },
                     ) {
                         CompositionLocalProvider(
                             LocalSampleAssets provides loadedAssets,
@@ -284,6 +289,7 @@ class MainActivity : ComponentActivity() {
                                     preferences.separateNavigationItem, { updatePreferences(preferences.copy(separateNavigationItem = it)) },
                                     preferences.alwaysExpandNavigationBar, { updatePreferences(preferences.copy(alwaysExpandNavigationBar = it)) },
                                     preferences.glassQuality, { updatePreferences(preferences.copy(glassQuality = it)) },
+                                    preferences.cjkTypesetting, { updatePreferences(preferences.copy(cjkTypesetting = it)) },
                                 )
                                 if (preferences.fpsCounter) DemoFpsCounter(
                                     Modifier.align(Alignment.TopEnd).statusBarsPadding()
@@ -400,6 +406,8 @@ private fun SampleNavigation(
     onAlwaysExpandNavigationBar: (Boolean) -> Unit,
     glassQuality: GlassQuality,
     onGlassQuality: (GlassQuality) -> Unit,
+    cjkTypesetting: Boolean,
+    onCjkTypesetting: (Boolean) -> Unit,
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val navigationDensity = LocalDensity.current.density
@@ -465,6 +473,8 @@ private fun SampleNavigation(
     val currentOnAlwaysExpandNavigationBar by rememberUpdatedState(onAlwaysExpandNavigationBar)
     val currentGlassQuality by rememberUpdatedState(glassQuality)
     val currentOnGlassQuality by rememberUpdatedState(onGlassQuality)
+    val currentCjkTypesetting by rememberUpdatedState(cjkTypesetting)
+    val currentOnCjkTypesetting by rememberUpdatedState(onCjkTypesetting)
     val navigate: (String) -> Unit = { route ->
         val stack = tabStacks.getValue(selectedRoot)
         if (stack.last().sampleRouteName() != route) stack.add(sampleEntryKey(route, selectedRoot, level = stack.size))
@@ -653,6 +663,7 @@ private fun SampleNavigation(
                                                                     currentHdrEffects, currentOnHdrEffects,
                                                                     currentFpsCounter, currentOnFpsCounter,
                                                                     currentGlassQuality, currentOnGlassQuality,
+                                                                    currentCjkTypesetting, currentOnCjkTypesetting,
                                                                     navigate,
                                                                 )
                                                                 "Liquid Glass" -> LiquidGlassDemo(
@@ -2124,6 +2135,8 @@ private fun DemoSettings(
     onFpsCounter: (Boolean) -> Unit,
     glassQuality: GlassQuality,
     onGlassQuality: (GlassQuality) -> Unit,
+    cjkTypesetting: Boolean,
+    onCjkTypesetting: (Boolean) -> Unit,
     onOpen: (String) -> Unit,
 ) {
     val shaderEffectsSupported = isRuntimeShaderSupported()
@@ -2179,6 +2192,14 @@ private fun DemoSettings(
                         },
                         onValueSelected = onGlassQuality,
                         showTopSeparator = false,
+                    )
+                    GlasmioSwitchPreference(
+                        modifier = Modifier.testTag("settings-cjk-typesetting"),
+                        title = { Text("CJK-Latin Typesetting") },
+                        switchContentDescription = "CJK-Latin Typesetting",
+                        checked = cjkTypesetting,
+                        onCheckedChange = onCjkTypesetting,
+                        showTopSeparator = true,
                     )
                 }
                 SettingsCardGroup("Layout") {
