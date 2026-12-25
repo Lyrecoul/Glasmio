@@ -35,22 +35,26 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.CompositingStrategy
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.LayerOutsets
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.isSpecified
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
@@ -93,6 +97,61 @@ import kotlin.math.roundToInt
 internal enum class SliderEndpoint { Minimum, Maximum }
 
 private const val SliderStretchExtent = 50f
+private const val DisabledSliderAlpha = 0.5f
+
+internal data class SliderResolvedColors(
+    val minimumTrack: Color,
+    val maximumTrack: Color,
+    val thumbFill: Color,
+    val tick: Color,
+    val symbolAlpha: Float,
+    val disabledShadowAlpha: Float,
+    val disabledStrokeAlpha: Float,
+)
+
+internal fun resolveSliderColors(
+    minimumTrackTintColor: Color,
+    maximumTrackTintColor: Color,
+    thumbTintColor: Color,
+    accent: Color,
+    elevatedBackground: Color,
+    isDark: Boolean,
+    reduceTransparency: Boolean,
+    enabled: Boolean,
+    rowContentAlpha: Float,
+): SliderResolvedColors {
+    val applyDisabled = !enabled && rowContentAlpha >= 1f
+    val alphaScale = if (applyDisabled) DisabledSliderAlpha else 1f
+    val baseTint = if (minimumTrackTintColor.isSpecified) minimumTrackTintColor else accent
+    val minimumTrack = baseTint.let {
+        val dimmed = if (applyDisabled) it.copy(alpha = it.alpha * alphaScale) else it
+        if (applyDisabled && reduceTransparency) dimmed.compositeOver(elevatedBackground) else dimmed
+    }
+    val baseTrack = when {
+        maximumTrackTintColor.isSpecified -> maximumTrackTintColor
+        isDark -> Color(0xFF787880).copy(alpha = 0.36f)
+        else -> Color(0xFF787878).copy(alpha = 0.20f)
+    }
+    val maximumTrack = baseTrack.let {
+        val dimmed = if (applyDisabled) it.copy(alpha = it.alpha * alphaScale) else it
+        if (reduceTransparency) dimmed.compositeOver(elevatedBackground) else dimmed
+    }
+    val baseThumb = if (thumbTintColor.isSpecified) thumbTintColor else Color.White
+    val thumbFill = if (applyDisabled && baseThumb.alpha > 0f) {
+        baseThumb.copy(alpha = baseThumb.alpha * alphaScale).compositeOver(elevatedBackground)
+    } else baseThumb
+    val baseTick = if (isDark) Color(0xFF48484A) else Color(0xFFC6C6C8)
+    val tick = if (applyDisabled) baseTick.copy(alpha = baseTick.alpha * alphaScale) else baseTick
+    return SliderResolvedColors(
+        minimumTrack = minimumTrack,
+        maximumTrack = maximumTrack,
+        thumbFill = thumbFill,
+        tick = tick,
+        symbolAlpha = alphaScale,
+        disabledShadowAlpha = if (applyDisabled) 0.08f else 0.14f,
+        disabledStrokeAlpha = if (applyDisabled) 0.08f else 0.12f,
+    )
+}
 
 internal fun sliderBarPosition(length: Float, progress: Float, ltr: Boolean): Float =
     length * if (ltr) progress else 1f - progress
@@ -135,12 +194,30 @@ internal fun sliderSymbolScale(seconds: Float): Float {
 private fun SliderSymbol(
     clock: Animatable<Float, androidx.compose.animation.core.AnimationVector1D>,
     backdrop: LayerBackdrop?,
+    enabled: Boolean,
+    alpha: Float,
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    Box(modifier.then(if (backdrop != null) Modifier.layerBackdrop(backdrop, reuseContent = true) else Modifier).drawWithContent {
-        scale(sliderSymbolScale(clock.value)) { this@drawWithContent.drawContent() }
-    }) { content() }
+    Box(
+        modifier
+            .then(
+                if (alpha < 1f) {
+                    Modifier.graphicsLayer {
+                        this.alpha = alpha
+                        compositingStrategy = CompositingStrategy.ModulateAlpha
+                    }
+                } else Modifier,
+            )
+            .then(if (backdrop != null) Modifier.layerBackdrop(backdrop, reuseContent = true) else Modifier)
+            .then(
+                if (enabled) {
+                    Modifier.drawWithContent {
+                        scale(sliderSymbolScale(clock.value)) { this@drawWithContent.drawContent() }
+                    }
+                } else Modifier,
+            ),
+    ) { content() }
 }
 
 @Stable
@@ -242,16 +319,25 @@ fun GlasmioSlider(
 
     val colors = LocalGlassColors.current
     val appearance = LocalGlassAppearance.current
-    val tint = if (minimumTrackTintColor.isSpecified) minimumTrackTintColor else colors.accent
-    val track = when {
-        maximumTrackTintColor.isSpecified -> maximumTrackTintColor
-        colors.isDark -> Color(0xFF787880).copy(alpha = 0.36f)
-        else -> Color(0xFF787878).copy(alpha = 0.20f)
-    }.let { if (appearance.reduceTransparency) it.compositeOver(colors.elevatedBackground) else it }
-    val thumbTint = if (thumbTintColor.isSpecified) thumbTintColor else Color.White
+    val rowContentAlpha = LocalOptionRowContentAlpha.current
+    val resolvedColors = resolveSliderColors(
+        minimumTrackTintColor = minimumTrackTintColor,
+        maximumTrackTintColor = maximumTrackTintColor,
+        thumbTintColor = thumbTintColor,
+        accent = colors.accent,
+        elevatedBackground = colors.elevatedBackground,
+        isDark = colors.isDark,
+        reduceTransparency = appearance.reduceTransparency,
+        enabled = enabled,
+        rowContentAlpha = rowContentAlpha,
+    )
+    val tint = resolvedColors.minimumTrack
+    val track = resolvedColors.maximumTrack
+    val thumbTint = resolvedColors.thumbFill
     val scale = remember(valueRange, trackConfiguration) { SliderScale(valueRange, trackConfiguration) }
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val isThumbless = sliderStyle == GlasmioSliderStyle.Thumbless
+    val canLift = enabled && appearance.usesRefraction && !isThumbless
     val hasMinimum = minimumValueContent != null || minimumValueImage != null
     val hasMaximum = maximumValueContent != null || maximumValueImage != null
     val minimumClock = if (hasMinimum) remember(enabled, valueRange) { Animatable(.7f) } else null
@@ -272,9 +358,8 @@ fun GlasmioSlider(
         )
     }
     val isLifted by remember(animation) { derivedStateOf { animation.pressProgress > 0f } }
-    val captureSymbols = appearance.usesRefraction && !isThumbless
-    val minimumBackdrop = if (captureSymbols && hasMinimum) rememberLayerBackdrop() else null
-    val maximumBackdrop = if (captureSymbols && hasMaximum) rememberLayerBackdrop() else null
+    val minimumBackdrop = if (canLift && hasMinimum) rememberLayerBackdrop() else null
+    val maximumBackdrop = if (canLift && hasMaximum) rememberLayerBackdrop() else null
     val symbolScope = scope
     fun bounce(previous: Float, next: Float) {
         val clock = when (sliderEndpoint(previous, next, valueRange)) {
@@ -344,22 +429,28 @@ fun GlasmioSlider(
         horizontalArrangement = Arrangement.spacedBy(11.dp),
     ) {
         if (minimumClock != null) {
-            val offset = if (!isThumbless) Modifier.offset {
+            val offset = if (enabled && !isThumbless) Modifier.offset {
                 IntOffset(stretch.trackEdgeOffset(trailing = false, extent = SliderStretchExtent.dp.toPx()).roundToInt(), 0)
             } else Modifier
-            SliderSymbol(minimumClock, minimumBackdrop.takeIf { isLifted }, offset) {
+            SliderSymbol(
+                clock = minimumClock,
+                backdrop = minimumBackdrop.takeIf { isLifted },
+                enabled = enabled,
+                alpha = resolvedColors.symbolAlpha,
+                modifier = offset,
+            ) {
                 if (minimumValueContent != null) minimumValueContent()
                 else Image(requireNotNull(minimumValueImage), null, Modifier.size(20.dp))
             }
         }
-        val trackBackdrop = rememberLayerBackdrop()
-        val lensOverlay = rememberSheetControlLensOverlay()
-        val lensSource = rememberControlLensSource(backdrop, active = appearance.usesRefraction && !isThumbless)
+        val trackBackdrop = if (canLift) rememberLayerBackdrop() else null
+        val lensOverlay = if (canLift) rememberSheetControlLensOverlay() else null
+        val lensSource = if (canLift) rememberControlLensSource(backdrop, active = true) else null
         BoxWithConstraints(
             Modifier.weight(1f).height(40.dp)
                 .then(if (maximumBackdrop != null) Modifier.zIndex(1f) else Modifier)
-                .then(lensSource.modifier)
-                .then(if (isThumbless) Modifier else lensOverlay?.anchorModifier ?: Modifier),
+                .then(lensSource?.modifier ?: Modifier)
+                .then(lensOverlay?.anchorModifier ?: Modifier),
             contentAlignment = Alignment.CenterStart,
         ) {
             val width = constraints.maxWidth
@@ -414,10 +505,10 @@ fun GlasmioSlider(
             val shortFillClip = remember { Path() }
             Box(
                 Modifier.fillMaxWidth().height(if (isThumbless || scale.ticks.isNotEmpty()) 24.dp else 6.dp)
-                    .then(if (appearance.usesRefraction && !isThumbless && isLifted) {
+                    .then(if (trackBackdrop != null && isLifted) {
                         Modifier.layerBackdrop(trackBackdrop, reuseContent = true)
                     } else Modifier)
-                    .then(if (isThumbless) Modifier else Modifier.elasticTrack(stretch, ltr, 6f, SliderStretchExtent))
+                    .then(if (enabled && !isThumbless) Modifier.elasticTrack(stretch, ltr, 6f, SliderStretchExtent) else Modifier)
                     .drawBehind {
                         // The thumbless track follows spare finger travel at an endpoint.
                         val stretch = trackStretch
@@ -465,7 +556,7 @@ fun GlasmioSlider(
                     },
             ) {
                 if (!isThumbless && scale.ticks.isNotEmpty()) {
-                    val tickColor = if (colors.isDark) Color(0xFF48484A) else Color(0xFFC6C6C8)
+                    val tickColor = resolvedColors.tick
                     val ticks = remember(scale, tickColor, inset, travel, ltr) {
                         Modifier.fillMaxSize().graphicsLayer().drawBehind {
                             val tickY = size.height / 2f + 8.5.dp.toPx()
@@ -480,13 +571,13 @@ fun GlasmioSlider(
                 }
             }
             if (!isThumbless) {
-                val localBackdrop = rememberCombinedBackdrop(lensSource.backdrop, trackBackdrop)
-                val thumbBackdrop = if (minimumBackdrop != null || maximumBackdrop != null) {
-                    rememberCombinedBackdrop(localBackdrop, minimumBackdrop ?: emptyBackdrop(), maximumBackdrop ?: emptyBackdrop())
-                } else localBackdrop
-                val thumbModifier = if (appearance.usesRefraction) {
+                if (canLift) {
+                    val localBackdrop = rememberCombinedBackdrop(requireNotNull(lensSource).backdrop, requireNotNull(trackBackdrop))
+                    val thumbBackdrop = if (minimumBackdrop != null || maximumBackdrop != null) {
+                        rememberCombinedBackdrop(localBackdrop, minimumBackdrop ?: emptyBackdrop(), maximumBackdrop ?: emptyBackdrop())
+                    } else localBackdrop
                     val activeBackdrop = if (isLifted) thumbBackdrop else emptyBackdrop()
-                    remember(activeBackdrop, animation, colors.isDark, tint, thumbTintColor) {
+                    val thumbModifier = remember(activeBackdrop, animation, colors.isDark, tint, thumbTintColor) {
                         Modifier.drawPlainBackdrop(
                             backdrop = activeBackdrop,
                             shape = { Capsule() },
@@ -506,42 +597,76 @@ fun GlasmioSlider(
                             } else null,
                         )
                     }
+                    PlaceControlLens(lensOverlay, active = { isLifted }) {
+                        Box(
+                            Modifier.align(Alignment.CenterStart)
+                                .offset { IntOffset(thumbOffset, 0) }
+                                .size(width = 37.dp, height = 24.dp)
+                                .nativeControlLensGeometry(
+                                    NativeControlLensStyle.SliderThumb,
+                                    horizontalProgress = {
+                                        if (usesRefraction) animation.pressProgress else 0f
+                                    },
+                                )
+                                .then(thumbModifier),
+                        )
+                    }
                 } else {
-                    remember(thumbTint) {
-                        Modifier.drawBehind {
-                            val corner = CornerRadius(size.height / 2f)
-                            drawRoundRect(color = thumbTint, cornerRadius = corner)
-                            drawRoundRect(
-                                color = Color.Black.copy(alpha = .12f),
-                                cornerRadius = corner,
-                                style = Stroke(width = 1.dp.toPx()),
-                            )
+                    val shadowAlpha = resolvedColors.disabledShadowAlpha
+                    val strokeAlpha = resolvedColors.disabledStrokeAlpha
+                    val thumbModifier = if (appearance.usesRefraction) {
+                        remember(thumbTint, shadowAlpha) {
+                            Modifier.drawWithCache {
+                                val corner = size.height / 2f
+                                val thumbPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+                                    style = android.graphics.Paint.Style.FILL
+                                    color = thumbTint.toArgb()
+                                    setShadowLayer(
+                                        6.dp.toPx(),
+                                        0f,
+                                        1.dp.toPx(),
+                                        Color.Black.copy(alpha = shadowAlpha).toArgb(),
+                                    )
+                                }
+                                onDrawBehind {
+                                    drawIntoCanvas { canvas ->
+                                        canvas.nativeCanvas.drawRoundRect(
+                                            0f,
+                                            0f,
+                                            size.width,
+                                            size.height,
+                                            corner,
+                                            corner,
+                                            thumbPaint,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        remember(thumbTint, strokeAlpha) {
+                            Modifier.drawBehind {
+                                val corner = CornerRadius(size.height / 2f)
+                                drawRoundRect(color = thumbTint, cornerRadius = corner)
+                                drawRoundRect(
+                                    color = Color.Black.copy(alpha = strokeAlpha),
+                                    cornerRadius = corner,
+                                    style = Stroke(width = 1.dp.toPx()),
+                                )
+                            }
                         }
                     }
-                }
-                PlaceControlLens(lensOverlay.takeIf { appearance.usesRefraction }, active = { isLifted }) {
                     Box(
                         Modifier.align(Alignment.CenterStart)
                             .offset { IntOffset(thumbOffset, 0) }
-                            .graphicsLayer {
-                                alpha = if (enabled) 1f else .45f
-                                // Group opacity allocates a layer; keep the lens shadow outside the thumb bounds.
-                                outsets = if (enabled) LayerOutsets.Zero else LayerOutsets(16.dp, 16.dp, 16.dp, 16.dp)
-                            }
                             .size(width = 37.dp, height = 24.dp)
-                            .nativeControlLensGeometry(
-                                NativeControlLensStyle.SliderThumb,
-                                horizontalProgress = {
-                                    if (usesRefraction) animation.pressProgress else 0f
-                                },
-                            )
                             .then(thumbModifier),
                     )
                 }
             }
 
             // Keep drag positions in stationary coordinates while the lens moves and expands.
-            Box(
+            if (enabled) Box(
                 Modifier.fillMaxSize().pointerInput(enabled, scale, sliderStyle, ltr, animation, minimumClock, maximumClock, width, inset) {
                     if (!enabled) return@pointerInput
                     fun logical(x: Float) = if (ltr) x else size.width - x
@@ -640,10 +765,16 @@ fun GlasmioSlider(
             )
         }
         if (maximumClock != null) {
-            val offset = if (!isThumbless) Modifier.offset {
+            val offset = if (enabled && !isThumbless) Modifier.offset {
                 IntOffset(stretch.trackEdgeOffset(trailing = true, extent = SliderStretchExtent.dp.toPx()).roundToInt(), 0)
             } else Modifier
-            SliderSymbol(maximumClock, maximumBackdrop.takeIf { isLifted }, offset) {
+            SliderSymbol(
+                clock = maximumClock,
+                backdrop = maximumBackdrop.takeIf { isLifted },
+                enabled = enabled,
+                alpha = resolvedColors.symbolAlpha,
+                modifier = offset,
+            ) {
                 if (maximumValueContent != null) maximumValueContent()
                 else Image(requireNotNull(maximumValueImage), null, Modifier.size(20.dp))
             }

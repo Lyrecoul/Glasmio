@@ -1,5 +1,6 @@
 package io.github.neoruaa.glasmio.ui
 
+import androidx.compose.ui.graphics.Color
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -302,5 +303,84 @@ class SliderScaleTest {
         assertTrue(twoStops.usesIndexedAccessibility)
         assertEquals(20f, twoStops.valueForAccessibility(.05f, 10f), .001f)
         assertEquals(10f, twoStops.valueForAccessibility(.95f, 20f), .001f)
+    }
+
+    @Test fun disabledSliderKeepsOpaqueThumbAndDimsTracksTicksAndSymbols() {
+        val accentLight = Color(0xFF007AFF)
+        val elevatedLight = Color.White
+        val enabledLight = resolveSliderColors(
+            minimumTrackTintColor = Color.Unspecified,
+            maximumTrackTintColor = Color.Unspecified,
+            thumbTintColor = Color.Unspecified,
+            accent = accentLight,
+            elevatedBackground = elevatedLight,
+            isDark = false,
+            reduceTransparency = false,
+            enabled = true,
+            rowContentAlpha = 1f,
+        )
+        val disabledLight = resolveSliderColors(
+            minimumTrackTintColor = Color.Unspecified,
+            maximumTrackTintColor = Color.Unspecified,
+            thumbTintColor = Color.Unspecified,
+            accent = accentLight,
+            elevatedBackground = elevatedLight,
+            isDark = false,
+            reduceTransparency = false,
+            enabled = false,
+            rowContentAlpha = 1f,
+        )
+        assertEquals(1f, disabledLight.thumbFill.alpha, 0f)
+        assertEquals(Color.White, disabledLight.thumbFill)
+        assertEquals(0.5f, disabledLight.minimumTrack.alpha, 0.01f)
+        assertEquals(enabledLight.maximumTrack.alpha * 0.5f, disabledLight.maximumTrack.alpha, 0.01f)
+        assertEquals(0.5f, disabledLight.tick.alpha, 0.01f)
+        assertEquals(0.5f, disabledLight.symbolAlpha, 0f)
+        assertTrue(disabledLight.disabledShadowAlpha < enabledLight.disabledShadowAlpha)
+
+        val disabledLightReduced = resolveSliderColors(
+            minimumTrackTintColor = Color.Unspecified,
+            maximumTrackTintColor = Color.Unspecified,
+            thumbTintColor = Color.Unspecified,
+            accent = accentLight,
+            elevatedBackground = elevatedLight,
+            isDark = false,
+            reduceTransparency = true,
+            enabled = false,
+            rowContentAlpha = 1f,
+        )
+        assertEquals(1f, disabledLightReduced.thumbFill.alpha, 0f)
+        assertEquals(1f, disabledLightReduced.minimumTrack.alpha, 0f)
+        assertEquals(1f, disabledLightReduced.maximumTrack.alpha, 0f)
+        assertTrue(disabledLightReduced.minimumTrack.red > accentLight.red)
+
+        val elevatedDark = Color(0xFF1C1C1E)
+        val disabledDark = resolveSliderColors(
+            minimumTrackTintColor = Color.Unspecified,
+            maximumTrackTintColor = Color.Unspecified,
+            thumbTintColor = Color.Unspecified,
+            accent = Color(0xFF0A84FF),
+            elevatedBackground = elevatedDark,
+            isDark = true,
+            reduceTransparency = false,
+            enabled = false,
+            rowContentAlpha = 1f,
+        )
+        assertEquals(1f, disabledDark.thumbFill.alpha, 0f)
+        assertTrue(disabledDark.thumbFill.red in 0.5f..0.6f)
+
+        val disabledInDimmedRow = resolveSliderColors(
+            minimumTrackTintColor = Color.Unspecified,
+            maximumTrackTintColor = Color.Unspecified,
+            thumbTintColor = Color.Unspecified,
+            accent = accentLight,
+            elevatedBackground = elevatedLight,
+            isDark = false,
+            reduceTransparency = false,
+            enabled = false,
+            rowContentAlpha = 0.4f,
+        )
+        assertEquals(enabledLight.minimumTrack, disabledInDimmedRow.minimumTrack)
+        assertEquals(1f, disabledInDimmedRow.symbolAlpha, 0f)
     }
 }
